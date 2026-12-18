@@ -1,0 +1,14 @@
+.env*
+*.db*
+*.sqlite*
+wallets*.json
+tracker.py
+whale_analytics*
+*.exe
+*.log
+__pycache__/
+.venv/
+qa_*.png
+*.zip
+*.csv
+!baseline.csv
