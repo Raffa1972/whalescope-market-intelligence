@@ -55,3 +55,7 @@ Tests inject synthetic HTTP and WebSocket messages into the test page only. They
 
 ## Development
 AI-assisted implementation and testing. Public portfolio snapshot. Keep local credentials, wallet lists, private databases and exports outside version control.
+
+## Research context export (experimental)
+
+In Global mode, **Ekspor konteks spot gabungan JSON** saves a local market-context/v1 snapshot of top-five bid/ask notional totals (USDT), exact symbol, browser capture time and exchange book timestamps. At least two unique spot feeds under ten seconds old are required; invalid, crossed, stale, future and perpetual books are excluded. No wallet, account or credential data is exported. Do not infer future returns from imbalance alone. Run `node test_context.js` for isolated offline checks. Use only for prospective research; no order routing exists.

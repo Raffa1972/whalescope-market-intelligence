@@ -39,11 +39,22 @@ close(){}};
  with page.expect_download(timeout=3000) as dl: page.locator("#saveFlow").click()
  data=json.loads(dl.value.path().read_text());assert data["depth"] and data["cvd"][-1]["cvd"]==200
  assert "3/3" in page.locator("#summary5").inner_text(),(errors,page.locator("#summary5").inner_text())
+ with page.expect_download(timeout=3000) as dl: page.locator("#contextExport").click()
+ context=json.loads(dl.value.path().read_text())
+ assert context["schema"]=="market-context/v1" and context["symbol"]=="BTCUSDT"
+ assert context["market"]=="spot" and len(context["venues"])==3
+ assert all(0 <= context["captured_at_ms"]-v["observed_at_ms"] < 10000 for v in context["venues"])
+ assert all(v["bid_notional"]>0 and v["ask_notional"]>0 for v in context["venues"])
+ assert {v["venue"] for v in context["venues"]}=={"Binance","Bybit","OKX"}
+ if __import__("os").getenv("CONTEXT_TEST_OUTPUT"):
+  Path(__import__("os").environ["CONTEXT_TEST_OUTPUT"]).write_text(json.dumps(context))
  page.get_by_text("Paper trading · simulasi beli spot").click();page.locator("#paperOpen").click();page.locator("#paperClose").click();assert "Ditutup" in page.locator("#paperInfo").inner_text()
  assert page.locator("#prints tr[data-n]").count()==2
  page.locator("#prints tr").first.click()
  assert 'ID ' in page.locator('#inspect').inner_text()
  page.locator('[data-mode=Futures]').click()
+ page.locator("#contextExport").click()
+ assert page.locator("#contextStatus").inner_text()=="Pilih Global."
  assert "333" in page.locator("#summary5").inner_text()
  assert "Long" in page.locator("#liq").text_content()
  page.locator('[data-mode=Spot]').click()
@@ -76,3 +87,4 @@ close(){}};
  assert not errors,errors
  print('PASS: mock WS snapshot+diff, gap/delete, book, chart indicators, IS/OOS, real MLP training, wallet isolation, mobile; no page errors.')
  browser.close()
+
