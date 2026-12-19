@@ -60,7 +60,7 @@ body{font:13px "Segoe UI",Arial,sans-serif}nav{padding:12px 18px;margin:0;border
 <button data-mode="Spot">Spot</button><button data-mode="Futures">Futures</button><button data-mode="Global" class="active">Global</button>
 <label>Min. USDT <input type="number" min="1" id="threshold" value="100000"></label>
 <select id="rs"><option value="">Semua sisi</option><option>BUY</option><option>SELL</option></select>
-<label><input style="width:auto" type="checkbox" id="sound"> Bunyi</label><button id="rx">CSV ↓</button></div>
+<label><input style="width:auto" type="checkbox" id="sound"> Bunyi</label><button id="rx">CSV ↓</button><button id="contextExport">Ekspor konteks spot gabungan JSON</button><small id="contextStatus" role="status"></small></div>
 <div class="stat5" id="summary5"></div>
 <div class="grid5"><div><div class="head">LIKUIDITAS · TOP 5 <small id="scope"></small></div><canvas height="126" id="heat5"></canvas>
 <div id="health" class="note"></div></div>
@@ -333,6 +333,31 @@ function plot5(){
  x.fillStyle='#bac6d7';[hi,(hi+lo)/2,lo].forEach(p=>x.fillText(cash(p),r+4,Y(p)+3))
 }
 function download5(name,body){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body]));a.download=sym()+'-'+name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+// BEGIN MARKET CONTEXT V1
+function marketContext(symbol, venues, now){
+ const spot=['Binance','Bybit','OKX'], out=[];
+ for(const name of spot){
+  const matches=venues.filter(v=>v.label===name);
+  if(matches.length!==1)continue;
+  const v=matches[0],age=now-v.time;
+  if(!Number.isSafeInteger(v.time)||v.time<=0||age<0||age>=10000||!Array.isArray(v.rows)||v.rows.length!==2)continue;
+  const sides=v.rows.map(r=>Array.isArray(r)?r.slice(0,5):[]);
+  if(sides.some(r=>!r.length||r.some(x=>!Array.isArray(x)||x.length<2||!Number.isFinite(x[0])||!Number.isFinite(x[1])||x[0]<=0||x[1]<=0)))continue;
+  if(Math.max(...sides[0].map(x=>x[0]))>=Math.min(...sides[1].map(x=>x[0])))continue;
+  const [bid,ask]=sides.map(r=>r.reduce((u,[p,q])=>u+p*q,0));
+  if(!Number.isFinite(bid+ask)||bid<=0||ask<=0)continue;
+  out.push({venue:name,observed_at_ms:v.time,bid_notional:bid,ask_notional:ask});
+ }
+ return {schema:'market-context/v1',symbol,market:'spot',captured_at_ms:now,venues:out};
+}
+// END MARKET CONTEXT V1
+$('contextExport').onclick=()=>{
+ if(!view||mode!=='Global'){$('contextStatus').textContent='Pilih Global.';return}
+ const snapshot=marketContext(sym(),venues,Date.now());
+ if(snapshot.venues.length<2){$('contextStatus').textContent='Butuh minimal 2 spot feed segar.';return}
+ download5('context-'+snapshot.captured_at_ms+'.json',JSON.stringify(snapshot,null,2));
+ $('contextStatus').textContent='Snapshot lokal: '+snapshot.venues.length+' feed.';
+};
 $('save5').onclick=()=>download5('history.json',JSON.stringify(stored));
 $('rx').onclick=()=>download5('whales.csv',['pair,venue,UTC,side,price,quantity,USDT,id',...shown.map(e=>[sym(),labels[e.i],new Date(e.t).toISOString(),e.side,e.p,e.q,e.usd,"'"+e.id.replace(/[^\w-]/g,'')].join(','))].join('\r\n'));
 $('prints').onclick=e=>{const tr=e.target.closest('[data-n]');if(!tr)return;const a=shown[+tr.dataset.n];$('inspect').textContent=[sym(),labels[a.i],new Date(a.t).toISOString(),a.side,a.q+' × '+a.p,cash(a.usd)+' USDT','ID '+a.id].join(' · ')};
