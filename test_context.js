@@ -1,0 +1,25 @@
+// Offline pure-function QA, independent of Chromium.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const html = fs.readFileSync(__dirname+'/terminal.html','utf8');
+const match=html.match(/\/\/ BEGIN MARKET CONTEXT V1\n([\s\S]*?)\/\/ END MARKET CONTEXT V1/);
+assert.ok(match);
+const context=vm.runInNewContext(match[1]+'\nmarketContext');
+const now=100000;
+const make=(label,time=99000)=>({label,time,rows:[[[99,2]],[[101,1]]]});
+const snap=(v)=>context('BTCUSDT',v,now);
+const out=snap([make('Binance'),make('Bybit'),make('OKX'),make('Bybit Perp')]);
+assert.equal(out.schema,'market-context/v1');
+assert.equal(out.symbol,'BTCUSDT');
+assert.equal(out.market,'spot');
+assert.equal(out.venues.length,3);
+assert.equal(out.venues[0].bid_notional,198);
+assert.equal(out.venues[0].ask_notional,101);
+assert.equal(snap([make('Binance',90000),make('OKX',100001)]).venues.length,0);
+assert.equal(snap([make('Binance'),make('Binance')]).venues.length,0);
+assert.equal(snap([{...make('Binance'),rows:[[[101,1]],[[99,1]]]}]).venues.length,0);
+assert.equal(snap([{...make('Binance'),rows:[[[99,NaN]],[[101,1]]]}]).venues.length,0);
+assert.equal(snap([{...make('Binance'),rows:[[],[[101,1]]]}]).venues.length,0);
+if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify(out));
+console.log('PASS: schema, three spot venues, notional, stale/future, duplicate, crossed, nonfinite and empty book filters');
