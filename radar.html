@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WhaleScope · Radar</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090e14;color:#e4edf5;font:14px system-ui;display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+aside{background:#101720;border-right:1px solid #26313e;padding:24px 14px}strong{font-size:19px;letter-spacing:-.6px}i,a{color:#ffb446;text-decoration:none;font-style:normal}a:hover{text-decoration:underline}
+nav{display:grid;gap:5px;margin:30px 0}button,input,select{font:inherit;background:#192331;color:inherit;border:1px solid #303e50;border-radius:6px;padding:10px 12px;max-width:100%}
+button{cursor:pointer}nav button{text-align:left;border-color:transparent;background:none}button:hover,.active{color:#ffbd60;background:#332819}small,p,th{color:#96a8bd;line-height:1.65}small{font:12px monospace;margin-right:10px}
+main{padding:28px 3vw;min-width:0}header,section,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #233040;padding-bottom:18px}form{flex:1}#addr{flex:1;min-width:130px}h1{font-size:26px;margin:26px 0 4px}h2{font-size:17px;margin:26px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0}article,.wrap{border:1px solid #25303e;border-radius:9px;background:#111923;overflow:auto}article{padding:16px}article b{display:block;font:600 23px monospace;margin-top:10px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font:13px monospace}td,th{padding:13px;border-bottom:1px solid #233040}th{font:12px system-ui;background:#17212c}td:first-child,th:first-child{text-align:left}tr:hover{background:#182432}td button{padding:5px 9px;color:#ffbc58}code{overflow-wrap:anywhere;color:#99bed8}.up{color:#54dbbf}.down{color:#ff8089}#stamp{display:block;margin-top:18px}section{margin:14px 0}progress{accent-color:#eaa136;width:95px}
+@media(max-width:820px){body{display:block}aside,main{padding:14px}nav{display:flex;overflow:auto;margin:12px 0}nav button{white-space:nowrap}input{min-width:0}aside>a{float:right}}
+</style>
+<aside><strong>WHALE<i>SCOPE</i></strong> <a href="/">↗ Terminal</a><nav></nav><small>RESEARCH / PAPER ONLY</small></aside>
+<main><header><form><select id="net"><option value="solana">Solana</option><option value="base">Base</option><option value="eth">Ethereum</option><option value="bsc">BNB Chain</option></select><input id="addr" placeholder="Alamat mint / kontrak" aria-label="Alamat token"><button>Analisis ↗</button></form><button id="refresh">↻ Refresh</button></header>
+<h1></h1><div id="view"></div><small id="stamp"></small></main>
+<script>
+const $=s=>document.querySelector(s), V=$('#view'),net=$('#net'),addr=$('#addr')
+const menus=['Market Overview','Narrative Radar','New Launches','Migration Radar','Smart Money','Whale Tracker','Token Analyzer','Rug Pull Detector','Listing Radar','AI Paper Trading']
+const chains={solana:'solana',eth:'ethereum',base:'base',bsc:'bsc'}
+const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const num=x=>x==null||!Number.isFinite(+x)?'—':(+x).toLocaleString('en-US',{maximumSignificantDigits:5})
+const money=x=>x==null?'—':'$'+num(x),short=x=>x?x.slice(0,6)+'…'+x.slice(-5):'—'
+const pct=x=>x==null?'—':'<span class="'+(x<0?'down':'up')+'">'+num(x)+'%</span>'
+const link=(title,url)=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(title)+' ↗</a>'
+const note=t=>'<p>'+esc(t)+'</p>'
+const cards=o=>'<div class="grid">'+Object.entries(o).map(([k,v])=>'<article><small>'+esc(k)+'</small><b>'+esc(v)+'</b></article>').join('')+'</div>'
+const table=(h,r)=>r.length?'<div class="wrap"><table><thead><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+r.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':note('Belum ada hasil untuk filter ini.')
+const pick=(s,a,n=net.value)=>'<button data-token="'+esc(a)+'" data-chain="'+esc(n)+'" title="'+esc(a)+'">'+esc(s)+'</button>'
+const go=(i,t)=>'<button data-page="'+i+'">'+esc(t)+'</button>'
+const read=k=>JSON.parse(localStorage.getItem('ws2'+k)||'[]'),save=(k,x)=>localStorage.setItem('ws2'+k,JSON.stringify(x))
+let page=0,seq=0,quote=null
+$('nav').innerHTML=menus.map((t,i)=>'<button data-page="'+i+'"><small>'+String(i+1).padStart(2,'0')+'</small>'+t+'</button>').join('')
+document.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ if(b.dataset.page!=null)render(+b.dataset.page)
+ if(b.dataset.token){net.value=b.dataset.chain;addr.value=b.dataset.token;render(6)}
+}
+$('form').onsubmit=e=>{e.preventDefault();render(page===7?7:6)}
+net.onchange=()=>{addr.value='';render(page)}
+$('#refresh').onclick=()=>render(page)
+async function render(i){
+ const id=++seq,n=net.value,a=addr.value.trim(),key=n+'/'+a
+ page=i;quote=null
+ $('h1').textContent=menus[i];$('nav .active')?.classList.remove('active');$('nav').children[i].classList.add('active')
+ V.innerHTML=note('Mengambil data…');$('#stamp').textContent=''
+ async function feed(path){
+   const x=await (await fetch('/feed/'+path)).json()
+   if(id!==seq)throw Error()
+   if(x.error)throw Error(x.error)
+   $('#stamp').textContent='Diterima server '+new Date(x.received*1000).toLocaleString('id-ID')+' · cache 45 detik · refresh manual'
+   return x.data
+ }
+ try{
+ if(i===0||i===2){
+  const pools=(await feed('pools/'+n)).data.map(x=>({...x.attributes,mint:x.relationships.base_token.data.id.split('_')[1],dex:x.relationships.dex.data.id}))
+  const total=k=>pools.reduce((s,x)=>s+(+k(x)||0),0)
+  V.innerHTML=note('GeckoTerminal · sampel pool baru di '+net.selectedOptions[0].text+'. Tanggal pool bisa berbeda dari tanggal token. Klik pasangan untuk memeriksa token dasar.')+
+  cards({'Pool':pools.length,'Likuiditas':money(total(x=>x.reserve_in_usd)),'Volume 1j':money(total(x=>x.volume_usd.h1)),'Beli 5m':num(total(x=>x.transactions.m5.buys))})+
+  '<section><input id="filter" placeholder="Cari nama / DEX"><input type="number" min="0" id="minimum" placeholder="Min. likuiditas USD"></section><div id="rows"></div>'
+  function draw(){
+   const r=pools.filter(x=>(x.name+' '+x.dex).toLowerCase().includes($('#filter').value.toLowerCase())&&(!$('#minimum').value||+x.reserve_in_usd>=+$('#minimum').value))
+   r.sort((a,b)=>i===0?b.volume_usd.h1-a.volume_usd.h1:Date.parse(b.pool_created_at)-Date.parse(a.pool_created_at))
+   $('#rows').innerHTML=table(['Pool','DEX','Usia (m)','Likuiditas','Vol 1j','Δ 5m','Beli / jual 5m'],r.map(x=>[pick(x.name,x.mint),esc(x.dex),num(Math.floor((Date.now()-Date.parse(x.pool_created_at))/60000)),money(x.reserve_in_usd),money(x.volume_usd.h1),pct(x.price_change_percentage.m5),num(x.transactions.m5.buys)+' / '+num(x.transactions.m5.sells)]))
+  }
+  $('#filter').oninput=$('#minimum').oninput=draw;draw()
+ }
+ if(i===1){
+  V.innerHTML='<section>'+link('Superteam ID','https://linktr.ee/superteamindo')+link('Clanker','https://www.clanker.world/')+link('Intel Desk','https://bubblemaps.io/intel-desk/')+link('Jupiter','https://discuss.jup.ag/')+'</section>'+note('Frekuensi kata pada profil terbaru DEX Screener lintas jaringan. Deskripsi bisa berisi promosi. Tidak mengukur mention sosial.')+'<div id="topics">Memuat profil…</div>'
+  const profiles=(await feed('profiles')).filter(x=>Object.values(chains).includes(x.chainId))
+  const topics=new Map()
+  for(const x of profiles)for(const w of new Set((x.description||'').toLowerCase().match(/[a-z]{3,}|\bai\b/g)||[])){
+   if('the and that with for this from are token coin solana meme our your you its was has not who all will just into one his but'.split(' ').includes(w))continue
+   if(!topics.has(w))topics.set(w,[])
+   topics.get(w).push(x)
+  }
+  $('#topics').innerHTML=table(['Kata','Profil','Kontrak terkait'],[...topics].sort((a,b)=>b[1].length-a[1].length).slice(0,18).map(([w,r])=>[link(w,'https://x.com/search?f=live&q='+encodeURIComponent(w+' crypto')),r.length,r.slice(0,4).map(x=>pick(short(x.tokenAddress),x.tokenAddress,Object.keys(chains).find(k=>chains[k]===x.chainId))).join(' ')]))
+ }
+ if(i===3){
+  const r=(await feed('migration')).data.rows
+  V.innerHTML=note('Raydium LaunchLab · Solana saja. Sampel terbaru, diurutkan berdasarkan finishingRate dari API. Progres tidak menjamin migrasi.')+table(['Token','Mint','Progres','Tujuan','Dibuat'],r.sort((a,b)=>b.finishingRate-a.finishingRate).map(x=>[pick(x.symbol,x.mint,'solana'),esc(short(x.mint)),'<progress max="100" value="'+esc(x.finishingRate)+'"></progress> '+num(x.finishingRate)+'%',esc(x.migrateType),new Date(x.createAt).toLocaleString('id-ID')]))
+ }
+
+ if(i===4||i===5){
+  const db=await (await fetch('/api')).json()
+  if(id!==seq)return
+  if(!db.ready)throw Error('Tracker Solana belum terhubung. Perlu tracker.db dari collector lokal. '+(db.error||''))
+  const rows=db.rows.filter(x=>x.address&&x.mint)
+  if(i===4){
+   const groups=new Map()
+   for(const x of rows)if(x.side==='BUY'&&+x.timestamp>Date.now()/1000-86400){
+    if(!groups.has(x.mint))groups.set(x.mint,new Set())
+    groups.get(x.mint).add(x.address)
+   }
+   V.innerHTML=note('Solana · wallet pantauan berbeda yang membeli mint sama dalam 24 jam. Maksimal 5.000 swap terakhir. Profit dan independensi wallet belum diverifikasi.')+table(['Mint','Pembeli','Wallet'],[...groups].sort((a,b)=>b[1].size-a[1].size).map(([m,g])=>[pick(short(m),m,'solana'),g.size,[...g].slice(0,4).map(w=>link(short(w),'https://solscan.io/account/'+encodeURIComponent(w))).join(' ')]))
+  }else{
+   const quotes=[...new Set(rows.map(x=>x.quote).filter(Boolean))]
+   V.innerHTML=note('Solana · swap terbesar berdasarkan jumlah aset quote yang sama di database lokal.')+'<section><select id="currency">'+quotes.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></section><div id="swaps"></div>'
+   const draw=()=>$('#swaps').innerHTML=table(['Token','Arah','Jumlah','Wallet','Transaksi'],rows.filter(x=>x.quote===$('#currency').value).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)).slice(0,100).map(x=>[pick(x.symbol||short(x.mint),x.mint,'solana'),esc(x.side),num(x.amount),esc(short(x.address)),link(new Date(x.timestamp*1000).toLocaleString('id-ID'),'https://solscan.io/tx/'+encodeURIComponent(x.signature))]))
+   $('#currency').onchange=draw;draw()
+  }
+  return
+ }
+ if(i===8){
+  V.innerHTML=note('Coinbase Exchange · pasangan online saat ini. Perubahan dibanding snapshot pertama di browser ini. Simbol sama bisa punya kontrak berbeda.')+'<section>'+link('Robinhood AS','https://robinhood.com/us/en/support/articles/crypto-availability/')+link('Binance','https://www.binance.com/en/support/announcement')+link('Coinbase Assets','https://x.com/CoinbaseAssets')+'</section><div id="products">Memuat…</div>'
+  const items=await feed('listing'),old=read('products')
+  if(!items.length)throw Error('Daftar kosong')
+  if(!old.length)save('products',items)
+  const added=old.length?items.filter(x=>!old.includes(x)):[]
+  $('#products').innerHTML=cards({'Online':items.length,'Tambahan':added.length})+'<section><input id="symbol" placeholder="Cari ticker"><button id="baseline">Perbarui pembanding</button></section><div id="matches"></div>'
+  const draw=()=>$('#matches').innerHTML=table(['Pasangan','Status'],[...items].sort((a,b)=>added.includes(b)-added.includes(a)).filter(x=>x.includes($('#symbol').value.toUpperCase())).slice(0,100).map(x=>[esc(x),added.includes(x)?'Tambahan':'Online']))
+  $('#baseline').onclick=()=>{save('products',items);render(8)}
+  $('#symbol').oninput=draw;draw()
+ }
+ if(i===9){
+  const records=read('book')
+  V.innerHTML=note('Simulasi lokal · k-NN memakai riwayat posisi tertutup di browser ini setelah 10 sampel valid per jaringan. Hasil pembanding ada di Token Analyzer. Biaya asumsi 0,5% per sisi. Tanpa slippage, gas atau jaminan bisa menjual. Gunakan satu tab untuk pencatatan.')+
+   cards({'Posisi terbuka':records.filter(x=>!x.closed).length,'PnL terealisasi':money(records.reduce((s,x)=>s+(x.pnl||0),0))})+
+   table(['Token','Jaringan','Modal','Harga awal','Status / PnL'],records.map((x,j)=>[pick(x.symbol,x.address,x.net),esc(x.net),money(x.usd),money(x.price),x.closed?money(x.pnl):'<button data-close="'+j+'">Tutup simulasi</button>']))+'<p id="notice"></p>'
+  V.querySelectorAll('[data-close]').forEach(b=>b.onclick=async()=>{
+   b.disabled=true
+   try{
+    const x=records[+b.dataset.close],pairs=await feed('token/'+x.net+'/'+x.address)
+    const price=+pairs.find(p=>p.pairAddress===x.pair)?.priceUsd
+    if(!(price>0&&isFinite(price)))throw Error('Harga pool tidak tersedia')
+    x.closed=Date.now();x.exit=price;x.pnl=x.usd*(.995*.995*price/x.price-1)
+    save('book',records);render(9)
+   }catch(e){if(seq===id){$('#notice').textContent=e.message;b.disabled=false}}
+  })
+ }
+ if(i===6||i===7){
+  if(!a){V.innerHTML=note('Pilih jaringan dan masukkan alamat kontrak di atas, atau pilih token dari pool baru.')+go(2,'Cari pool');return}
+  const valid=n==='solana'?/^[1-9A-HJ-NP-Za-km-z]{32,44}$/:/^0x[a-f0-9]{40}$/i
+  if(!valid.test(a))throw Error('Format alamat tidak sesuai jaringan.')
+  const same=x=>n==='solana'?x===a:x.toLowerCase()===a.toLowerCase()
+  const info='<code>'+esc(key)+'</code><section>'+go(6,'Analisis')+go(7,'Cek risiko')+link('DEX Screener','https://dexscreener.com/'+chains[n]+'/'+a)+link('Explorer','https://'+({solana:'solscan.io',eth:'etherscan.io',base:'basescan.org',bsc:'bscscan.com'})[n]+'/token/'+a)+'</section>'
+  V.innerHTML=info+'<div id="details">Memuat…</div>'
+  if(i===7){
+   const r=await feed('risk/'+key)
+   let findings=[]
+   if(n==='solana'&&Array.isArray(r.risks))findings=r.risks.map(x=>[esc(x.level),esc(x.name),esc(x.value)])
+   else if(n!=='solana'&&r.simulationSuccess&&typeof r.honeypotResult?.isHoneypot==='boolean'){
+    findings=[['Honeypot',r.honeypotResult.isHoneypot?'TERDETEKSI':'Tidak terdeteksi',esc(r.summary?.risk)],['Pajak','Beli / jual',num(r.simulationResult?.buyTax)+'% / '+num(r.simulationResult?.sellTax)+'%']]
+   }else throw Error('UNKNOWN · respons pemeriksaan tidak lengkap.')
+   $('#details').innerHTML=note((n==='solana'?'RugCheck':'Honeypot.is')+' · hasil satu penyedia. Periksa hak admin, konsentrasi wallet dan kontrol LP secara terpisah.')+(findings.length?table(['Tingkat / cek','Temuan','Detail'],findings):note('Tidak ada flag yang dilaporkan. Risiko tetap ada.'))
+   return
+  }
+  const pairs=(await feed('token/'+key)).filter(p=>p.chainId===chains[n]&&same(p.baseToken.address)).sort((x,y)=>(y.liquidity?.usd||0)-(x.liquidity?.usd||0))
+  const p=pairs[0]
+  if(!p)throw Error('Pool dengan token dasar ini tidak ditemukan.')
+  const price=+p.priceUsd
+  $('#details').innerHTML='<h2>'+esc(p.baseToken.name)+' / '+esc(p.baseToken.symbol)+'</h2>'+note('DEX Screener · pool dengan likuiditas USD terbesar yang dilaporkan. Tidak ada pemeriksaan keamanan otomatis saat simulasi.')+
+  cards({'Harga':money(p.priceUsd),'Market cap':money(p.marketCap),'Likuiditas':money(p.liquidity?.usd),'Vol 1j':money(p.volume?.h1)})+
+  table(['DEX','Quote','Likuiditas','Δ 1j','Beli / jual 5m'],pairs.map(x=>[esc(x.dexId),esc(x.quoteToken.symbol),money(x.liquidity?.usd),pct(x.priceChange?.h1),num(x.txns?.m5?.buys)+' / '+num(x.txns?.m5?.sells)]))+
+  '<h2>Paper trading</h2>'+note('Aturan eksperimen · likuiditas minimal $50k dan volume 1 jam minimal $50k. '+(p.liquidity?.usd>=50000&&p.volume?.h1>=50000?'Memenuhi filter.':'Belum memenuhi atau data kurang.'))+'<section>USD <input id="size" type="number" min="1" value="100"><button id="open">Buka simulasi</button></section>'
+  const raw=[p.liquidity?.usd,p.volume?.h1,p.priceChange?.h1]
+  const features=raw.every(v=>v!=null&&Number.isFinite(+v))?[Math.log1p(+raw[0]),Math.log1p(+raw[1]),Math.asinh(+raw[2]/10)]:null
+  const past=read('book').filter(x=>x.closed&&x.net===n&&x.features)
+  let message='k-NN · '+past.length+' posisi tertutup valid di jaringan ini. Perlu minimal 10 dan data pool lengkap.'
+  if(features&&past.length>=10){
+   const distance=x=>features.reduce((d,v,j)=>d+(v-x.features[j])**2,0)
+   const neighbors=past.sort((a,b)=>distance(a)-distance(b)).slice(0,5)
+   const returns=neighbors.map(x=>100*x.pnl/x.usd).sort((a,b)=>a-b)
+   message='k-NN · '+returns.filter(x=>x>0).length+'/5 simulasi terdekat untung. Median hasil '+num(returns[2])+'%. Berdasarkan likuiditas, volume dan perubahan harga 1 jam. Durasi posisi bisa berbeda. Belum divalidasi.'
+  }
+  $('#details').insertAdjacentHTML('beforeend',note(message))
+  $('#open').onclick=()=>{
+   const usd=+$('#size').value
+   if(!(price>0&&isFinite(price)&&usd>=1&&usd<=1e7))return alert('Periksa harga dan nominal simulasi ($1–10 juta).')
+   save('book',[{usd,price,features,net:n,address:a,pair:p.pairAddress,symbol:p.baseToken.symbol,opened:Date.now()},...read('book')]);render(9)
+  }
+ }
+ }catch(e){if(id===seq){const el=$('#topics')||$('#products')||$('#details')||V;el.innerHTML=note('UNKNOWN · '+e.message)}}
+}
+render(0)
+</script></html>
