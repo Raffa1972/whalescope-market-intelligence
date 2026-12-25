@@ -1,4 +1,5 @@
 """Local read-only web terminal, Python HTTP/SQLite + C++17 analytics."""
+from radar import radar
 import argparse, json, sqlite3, time, subprocess, sys, threading, webbrowser, shutil, math, re
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -47,7 +48,9 @@ def snapshot():
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
-            if self.path=='/': body=(ROOT/'terminal.html').read_bytes();typ='text/html; charset=utf-8'
+            if self.path=='/': body=(ROOT/'terminal.html').read_bytes().replace(b'</nav>',b'<a href="/radar" target="_blank" rel="noopener" style="color:#ffb74b;font-weight:bold;padding:8px">Radar</a></nav>',1);typ='text/html; charset=utf-8'
+            elif self.path=='/radar': body=(ROOT/'radar.html').read_bytes();typ='text/html; charset=utf-8'
+            elif self.path.startswith('/feed/'): body=radar(self.path[6:]);typ='application/json'
             elif self.path=='/api': body=json.dumps(snapshot(),allow_nan=False).encode();typ='application/json'
             else: self.send_error(404);return
             self.send_response(200);self.send_header('Content-Type',typ);self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
